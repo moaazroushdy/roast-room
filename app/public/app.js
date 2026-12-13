@@ -1,28 +1,22 @@
 import { downloadVerdictPdf } from "./pdf.js";
-
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
 const SAMPLES = [
   ["Raise my prices?", "I run a coaching business doing $30k a month with 15 active clients at $2,000 each. I want to raise the price to $3,500. Options: raise for everyone now, raise for new clients only, or keep $2,000. Close rate is about 50% on sales calls. I'm leaning toward raising for everyone because I'm underpaid."],
   ["First salesperson?", "I'm a solo founder of a B2B SaaS at $25k MRR growing 5% a month. I do every sales call myself (about 20 hours a week) and I'm burning out. Should I hire a full-time account executive at $120k base, hire a part-time commission-only closer, or keep selling myself for six more months? I have $150k in the bank."],
   ["Second product?", "My agency makes $80k a month building AI automations for dentists. A few clients asked for an AI receptionist product. Should I build the receptionist as a separate SaaS, offer it as an add-on to existing clients only, or stay focused on the agency? Team of 6, about $200k cash."],
   ["Quit my job?", "I make $180k a year at a tech company. My side business (a paid newsletter) makes $6k a month and grew 8% a month this year. I have 9 months of expenses saved. Should I quit now, quit in 6 months, or keep both and hire a writer?"],
 ];
-
 const EXAMPLE = "I run a coaching business at $30k a month with 15 clients at $2,000 each. Should I raise to $3,500 for everyone, raise for new clients only, or keep $2,000? Close rate is about 50% and I have $40k in the bank. Success is $45k a month by March. I'm leaning toward raising for everyone because I'm underpaid.";
-
-// The how-to, shown in the side panel while the room is empty and in "How it works".
 const GUIDE = `
   <div class="guide">
     <div class="guide-sec">
       <h4>How to use the Roast Room</h4>
       <ol>
-        <li><span>Open Claude Code in this folder.</span></li>
-        <li><span>Type <code>/roast-room</code> and your decision.</span></li>
-        <li><span>Pick your advisors (the Chair recommends a board) and answer its questions. Then watch the council argue it out here.</span></li>
-        <li><span>When the verdict lands, download it as a PDF.</span></li>
+        <li><span>Add your goals, background, and active projects once in <b>My Memory</b> so the council knows you.</span></li>
+        <li><span>Open Claude Code in this folder and type <code>/roast-room</code> and your decision (zero .env API key needed).</span></li>
+        <li><span>Watch the council debate across rounds, then inspect the Verdict, Business Plan, Marketing &amp; Finance Tips, and download HTML or PDF.</span></li>
       </ol>
     </div>
     <div class="guide-sec">
@@ -47,19 +41,14 @@ const GUIDE = `
     <div class="guide-sec">
       <h4>Good to know</h4>
       <ul>
-        <li><span><b>Pick your council:</b> the Chair recommends the advisors that fit your question and asks you to confirm. Add or drop anyone.</span></li>
-        <li><span><b>Full council:</b> 5 to 7 advisors, 3 rounds. For big calls that are hard to undo.</span></li>
-        <li><span><b>Quick:</b> add <code>--quick</code> for 4 advisors and 2 rounds. Uses far less of your plan.</span></li>
-        <li><span><b>Every council is saved.</b> Open Past sessions to replay one or download its PDF.</span></li>
-        <li><span><b>Add an advisor:</b> type <code>/newroaster</code> and a name. Change your default board with <code>/roast-room board</code>.</span></li>
+        <li><span><b>Business Plan + HTML &amp; PDF:</b> every completed council outputs a detailed plan with marketing, finance tips, and an anti-fear tiny-tweak tracker.</span></li>
+        <li><span><b>Persistent Memory:</b> your goals, projects, and completed tiny-tweak wins append to memory automatically so every debate gets sharper.</span></li>
+        <li><span><b>Quick mode:</b> add <code>--quick</code> for 4 advisors and 2 rounds.</span></li>
+        <li><span><b>Add an advisor:</b> type <code>/newroaster</code> and a name.</span></li>
       </ul>
     </div>
   </div>`;
-
 const SHAPES = ["base", "open", "mid", "blink"];
-// A seat's cartoon frames live in /portraits/<key>-<shape>.webp (or .png, .jpg). A seat added with /newroaster
-// may have only a base frame, or none: missing frames fall back to the base frame, then to a
-// drawn bust in the seat's color whose mouth and eyes still move.
 const portrait = (key, shape = "base") => {
   const have = state.byKey[key]?.portraits || {};
   return have[shape] || have.base || drawnBust(key, shape);
@@ -91,12 +80,15 @@ function drawnBust(key, shape) {
   return url;
 }
 const ROUND_NAME = ["", "Opening", "Debate", "Vote"];
-
 const state = {
   seats: [], byKey: {}, board: [], table: [], session: null, options: [], weights: {}, active: [], round: 0,
-  cards: { 1: {}, 2: {}, 3: {} }, replaying: false, verdict: null, links: [], geo: {}, setup: null, wait: null,
+  cards: { 1: {}, 2: {}, 3: {} }, replaying: false, verdict: null, businessPlan: null, links: [], geo: {}, setup: null, wait: null,
 };
-
+function emitUiState(type, extra = {}) {
+  window.__roastSessionId = state.session;
+  window.dispatchEvent(new CustomEvent("roast:state", { detail: { type, session: state.session, state, ...extra } }));
+}
+const composerActive = () => state.runner === "api" || state.runner === "cli";
 // ------------------------------------------------------------- boot
 async function boot() {
   const r = await refreshSeats();
@@ -117,8 +109,6 @@ async function boot() {
   setInterval(watchForLive, 2500);
   setInterval(tickWait, 1000);
 }
-
-// The roster (every seat, plus the default board) comes from the skill's roster.json.
 async function refreshSeats() {
   const r = await fetch("/api/seats").then((x) => x.json());
   state.seats = r.seats;
@@ -128,8 +118,6 @@ async function refreshSeats() {
   bustCache.clear();
   return r;
 }
-
-// a council started in Claude Code shows up here on its own
 const seenLive = new Set();
 async function watchForLive() {
   const ss = await fetch("/api/sessions").then((x) => x.json()).catch(() => null);
@@ -138,18 +126,14 @@ async function watchForLive() {
   seenLive.add(id);
   attach(id);
 }
-
-// AIS arrival: a heading types in a character at a time, blur to sharp
 function typeIn(el) {
   if (!el) return;
   const text = el.textContent;
   el.classList.add("typein");
-  // characters sit inside a nowrap span per word, so lines only break between words
   let i = 0;
   el.innerHTML = text.split(" ").map((word) => `<span class="wd">${[...word].map((c) => `<span class="ch" style="animation-delay:${i++ * 22}ms">${esc(c)}</span>`).join("")}</span>`).join(" ");
   el.setAttribute("aria-label", text);
 }
-
 function renderSamples() {
   $("#samples").innerHTML = SAMPLES.map(([t], i) => `<button type="button" data-i="${i}">${esc(t)}</button>`).join("");
   $("#samples").addEventListener("click", (e) => {
@@ -158,10 +142,7 @@ function renderSamples() {
     $("#prompt").focus();
   });
 }
-
-const MAX_TABLE = 9; // the most busts the table can seat and still read
-
-/** Seat these keys at the table (roster order). Does nothing when they are already seated. */
+const MAX_TABLE = 9;
 function renderSeats(keys) {
   const order = state.seats.map((s) => s.key);
   const want = order.filter((k) => keys.includes(k)).slice(0, MAX_TABLE);
@@ -182,9 +163,6 @@ function renderSeats(keys) {
   layoutStage();
   startBlinking();
 }
-
-// The table is an ellipse seen from the front. Seats sit along its far edge: the
-// middle seat is farthest (higher, smaller), the end seats nearest (lower, bigger).
 function layoutStage() {
   const stage = $("#stage");
   const W = stage.clientWidth;
@@ -194,7 +172,6 @@ function layoutStage() {
   const t = $("#table");
   Object.assign(t.style, { left: `${cx - rx}px`, top: `${cy - ry}px`, width: `${rx * 2}px`, height: `${ry * 2}px` });
   const edge = (x) => cy - ry * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2));
-  // seats spread evenly along the far edge; past seven they shrink to fit
   const n = state.table.length;
   const xs = n === 1 ? [0.5] : state.table.map((_, i) => 0.085 + (0.83 * i) / (n - 1));
   const fit = Math.min(1, 6 / Math.max(1, n - 1));
@@ -209,15 +186,14 @@ function layoutStage() {
     Object.assign(el.style, { left: `${x - size / 2}px`, top: `${bottom - size}px`, width: `${size}px`, height: `${size}px`, zIndex: 10 + Math.round(d * 10) });
     const pl = $(`#plate-${s.key}`);
     pl.style.left = `${x}px`;
-    pl.style.top = `${edge(x) + H * 0.01}px`; // straddles the table edge, over the chest
+    pl.style.top = `${edge(x) + H * 0.01}px`;
     state.geo[s.key] = { x, head: bottom - size * 0.72, top: bottom - size * 0.9, size };
   });
   const c = $("#center");
   if (narrow) {
-    stage.style.paddingTop = `${H}px`; // the scene sits on top; captions flow below it
+    stage.style.paddingTop = `${H}px`;
   } else {
     stage.style.paddingTop = "";
-    // the captions start below the lowest nameplate they could collide with
     const inner = (n > 2 ? state.table.slice(1, -1) : state.table).map((k) => $(`#plate-${k}`));
     const top = Math.max(...inner.map((p) => p.offsetTop + p.offsetHeight / 2)) + H * 0.035;
     Object.assign(c.style, { left: `${W * 0.2}px`, width: `${W * 0.6}px`, top: `${top}px`, height: `${H - top - H * 0.09}px` });
@@ -225,7 +201,6 @@ function layoutStage() {
   const sp = state.speaking ? state.geo[state.speaking] : null;
   if (sp) moveSpot(state.speaking);
 }
-
 function moveSpot(key) {
   const g = state.geo[key]; const spot = $("#spot");
   if (!g) { spot.classList.remove("on"); return; }
@@ -234,7 +209,6 @@ function moveSpot(key) {
   spot.style.width = spot.style.height = `${g.size * 1.9}px`;
   spot.classList.add("on");
 }
-
 function bindUI() {
   $("#composer").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -267,8 +241,6 @@ function bindUI() {
   $("#newBtn").addEventListener("click", reset);
   $("#verdictSheet").addEventListener("click", (e) => { if (e.target.id === "verdictSheet" || e.target.closest("[data-close]")) $("#verdictSheet").hidden = true; });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#verdictSheet").hidden = true; });
-  // Clicking the dimmed backdrop around a card, the guide, or past sessions closes it (Escape already does).
-  // Both press and release must land outside the box, so a text selection dragged out of it never closes it.
   $$("dialog.card-dialog").forEach((d) => {
     const outside = (e) => {
       const r = d.getBoundingClientRect();
@@ -284,11 +256,7 @@ function bindUI() {
   }));
   $("#skipBtn").addEventListener("click", () => player.skip());
 }
-
 // ------------------------------------------------------------- the player
-// Every event goes through one ordered queue. Seats speak one at a time, at a
-// readable pace, even though the API answers them in parallel. Skip ahead drains
-// whatever is queued instantly; new events after that animate again.
 const player = {
   q: [], busy: false, epoch: 0, speed: 1, fast: false, timers: new Set(),
   push(ev) { this.q.push(ev); this.info(); this.pump(); },
@@ -316,34 +284,37 @@ const player = {
     $("#queueInfo").textContent = waiting ? `${waiting} lines up next` : "";
   },
 };
-
 // ------------------------------------------------------------- session wiring
 function reset() {
   state.es?.close();
   player.reset();
-  Object.assign(state, { session: null, options: [], weights: {}, active: [], round: 0, cards: { 1: {}, 2: {}, 3: {} }, replaying: false, verdict: null, links: [], speaking: null, setup: null, wait: null });
+  Object.assign(state, {
+    session: null, options: [], weights: {}, active: [], round: 0,
+    cards: { 1: {}, 2: {}, 3: {} }, replaying: false, verdict: null, businessPlan: null, links: [], speaking: null, setup: null, wait: null,
+  });
   hideWait();
   $("#stage").classList.remove("live");
   $("#topic").hidden = true;
-  $("#composer").hidden = state.runner !== "api";
-  $("#waiting").hidden = state.runner === "api";
+  $("#composer").hidden = !composerActive();
+  $("#waiting").hidden = composerActive();
   $("#caption").hidden = true;
   $("#cruxes").hidden = true;
   $("#plate").hidden = true;
   $("#playbar").hidden = true;
   $("#newBtn").hidden = true;
+  $("#planBtn").hidden = true;
   $("#verdictSheet").hidden = true;
   $("#panelHead").textContent = "Getting started";
   $("#feed").innerHTML = GUIDE;
   $$(".vote").forEach((b) => b.remove());
   renderSeats(state.board);
-  $$(".seat").forEach((el) => { el.classList.remove("absent", "speaking", "thinking", "addressed"); $(".bust", el).dataset.shape = "base"; });
+  $$(".seat").forEach((el) => { el.classList.remove("absent", "speaking", "thinking", "addressed", "musing"); $(".bust", el).dataset.shape = "base"; });
   $$(".nameplate").forEach((el) => { el.classList.remove("absent", "speaking"); $(".chip", el).hidden = true; $(".score", el).hidden = true; $(".pips", el).innerHTML = ""; });
   $("#spot").classList.remove("on");
   $$(".stepper li").forEach((li) => li.classList.remove("active", "done"));
   drawLinks();
+  emitUiState("reset");
 }
-
 function begin(id) {
   reset();
   state.session = id;
@@ -355,8 +326,8 @@ function begin(id) {
   $("#feed").innerHTML = '<div class="empty">One line per seat as the council talks. Click a seat to read its full card.</div>';
   $("#stage").classList.add("live");
   chairSays("The council is taking their seats", { dots: true });
+  emitUiState("begin");
 }
-
 function attach(id) {
   begin(id);
   const es = new EventSource(`/api/stream/${id}`);
@@ -364,18 +335,16 @@ function attach(id) {
   es.onmessage = (m) => {
     const ev = JSON.parse(m.data);
     if (ev.type === "end") { es.close(); refreshUsage(); return; }
-    if (ev.type === "delta") return; // seats speak from their finished cards
+    if (ev.type === "delta") return;
     if (ev.type === "usage") return refreshUsage();
-    if (ev.type === "seat_error") return toast(`${state.byKey[ev.seat].short} hit an error: ${ev.error}`);
+    if (ev.type === "seat_error") return toast(`${state.byKey[ev.seat]?.short || ev.seat} hit an error: ${ev.error}`);
     player.push(ev);
   };
-  es.onerror = () => { /* the browser retries; the server replays from the start */ };
+  es.onerror = () => {};
 }
-
 // ------------------------------------------------------------- event handling
 const STEP_OF = { setup: "setup", round1: "round1", cruxes: "cruxes", round2: "round2", draft: "round3", round3: "round3", skip3: "round3", verdict: "verdict" };
 const ORDER = ["setup", "round1", "cruxes", "round2", "round3", "verdict"];
-
 function setStep(step) {
   const idx = ORDER.indexOf(step);
   $$(".stepper li").forEach((li) => {
@@ -384,7 +353,6 @@ function setStep(step) {
     li.classList.toggle("active", i === idx);
   });
 }
-
 async function handle(ev) {
   switch (ev.type) {
     case "phase": {
@@ -398,23 +366,43 @@ async function handle(ev) {
       }
       break;
     }
-    case "setup": state.setup = ev; await onSetup(ev); await player.sleep(1800); break;
+    case "setup": state.setup = ev; await onSetup(ev); emitUiState("setup", { setup: ev }); await player.sleep(1800); break;
     case "round_start": onRoundStart(ev.round); break;
     case "seat_start": $(`#seat-${ev.seat}`)?.classList.add("thinking"); break;
-    case "seat_done": await onSeatDone(ev); break;
+    case "seat_done": await onSeatDone(ev); emitUiState("seat_done", { event: ev }); break;
     case "round_done": state.wait = null; updateOptions(ev.scores); break;
     case "cruxes": await onCruxes(ev); break;
     case "draft": await onDraft(ev.draft); break;
-    case "verdict": state.wait = null; onVerdict(ev); break;
+    case "verdict": state.wait = null; onVerdict(ev); emitUiState("verdict", { verdict: ev }); break;
+    case "business_plan":
+      state.businessPlan = ev.plan;
+      $("#planBtn").hidden = false;
+      emitUiState("business_plan", { plan: ev.plan });
+      break;
+    case "paused":
+      toast("Council paused. Send a clarification or resume when ready.");
+      emitUiState("paused");
+      break;
+    case "resumed":
+      toast("Council resumed.");
+      emitUiState("resumed");
+      break;
+    case "gap_notice":
+      toast(`Heads up: ${ev.gaps?.length || 2} advisors flagged missing numbers.`);
+      emitUiState("gap_notice", { gaps: ev.gaps });
+      break;
+    case "intervention":
+      feedPhase(`Founder note: ${ev.message}`);
+      break;
     case "error": state.wait = null; toast(`The council stopped: ${ev.error}`); chairSays(`The council stopped: ${ev.error}`); break;
   }
 }
-
 async function onSetup(ev) {
-  if (ev.seats.some((k) => !state.byKey[k])) await refreshSeats(); // a seat added since the page loaded
-  // seat the default board plus anyone this council called in; past the table's limit, only this council
+  if (ev.seats.some((k) => !state.byKey[k])) await refreshSeats();
+  // When specialist seats (not on default board) join, render only the active seats so everyone sits at the table cleanly
+  const hasSpecialists = ev.seats.some((k) => !state.board.includes(k));
   const both = [...new Set([...state.board, ...ev.seats])];
-  renderSeats(both.length <= MAX_TABLE ? both : ev.seats);
+  renderSeats(hasSpecialists || both.length > MAX_TABLE ? ev.seats : both);
   state.options = ev.options;
   state.weights = ev.weights;
   state.active = ev.seats;
@@ -433,7 +421,6 @@ async function onSetup(ev) {
   }
   chairSays(ev.title, { tag: ev.mode === "quick" ? "Quick council" : "Full council" });
 }
-
 function updateOptions(scores) {
   const best = Object.entries(scores).sort((a, b) => (b[1].score ?? 0) - (a[1].score ?? 0))[0]?.[0];
   for (const [id, v] of Object.entries(scores)) {
@@ -444,7 +431,6 @@ function updateOptions(scores) {
     el.title = v.math;
   }
 }
-
 function onRoundStart(round) {
   state.round = round;
   state.links = [];
@@ -452,29 +438,23 @@ function onRoundStart(round) {
   $("#cruxes").hidden = true;
   chairSays(`${["", "Round 1: opening positions", "Round 2: the debate", "Round 3: the vote"][round]}`, { dots: true, tag: "The floor is open" });
 }
-
 // ------------------------------------------------------------- talking
 const clean = (t) => String(t || "").replace(/\s*\((?:S\d+|source[^)]*)[^)]*\)/gi, "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
-
 function firstSentences(t, max) {
   const parts = t.match(/[^.!?]+[.!?]+["”)]?\s*|[^.!?]+$/g) || [t];
   let out = "";
   for (const p of parts) { if (out && (out + p).length > max) break; out += p; }
   return shorten(out.trim(), max + 40);
 }
-
-/** The line a seat says out loud: the headline of its card, not the whole card. */
 function lineFor(round, p, max = 170) {
   if (round === 1) return firstSentences(clean(p.call || p.stance), max);
   if (round === 2) {
     let t = clean(p.disagreeLine || p.stance);
-    // "Graham. His argument..." reads as talking to him: "Graham, his argument..."
-    t = t.replace(/^([A-Za-z][\w.' ]{0,24})[.:,]\s+(\S+)/, (m, name, next) => !seatKey(name) ? m : `${state.byKey[seatKey(name)].short}, ${/^I('|$)/.test(next) ? next : next[0].toLowerCase() + next.slice(1)}`);
+    t = t.replace(/^([A-Za-z][\w.' -]{0,24})[.:,]\s+(\S+)/, (m, name, next) => !seatKey(name) ? m : `${state.byKey[seatKey(name)].short}, ${/^I('|$)/.test(next) ? next : next[0].toLowerCase() + next.slice(1)}`);
     return firstSentences(t, max);
   }
   return firstSentences(clean(p.oneLine || p.amendment), max);
 }
-
 function shapesFor(word) {
   const out = [];
   for (const ch of word.toLowerCase()) {
@@ -483,9 +463,7 @@ function shapesFor(word) {
   }
   return out.length ? out : ["mid"];
 }
-
 function setShape(key, shape) { const b = $(`#seat-${key} .bust`); if (b) b.dataset.shape = shape; }
-
 function setSpeaker(key, target) {
   state.speaking = key;
   $$(".seat").forEach((el) => { el.classList.toggle("speaking", el.dataset.seat === key); el.classList.toggle("addressed", el.dataset.seat === target); });
@@ -493,14 +471,12 @@ function setSpeaker(key, target) {
   const el = key && $(`#seat-${key}`);
   if (el) {
     el.classList.remove("thinking");
-    // lean toward whoever they're answering
     const g = state.geo[key], tg = target && state.geo[target];
     el.style.transform = tg ? `translateX(${Math.sign(tg.x - g.x) * g.size * 0.04}px) rotate(${Math.sign(tg.x - g.x) * 2.5}deg) scale(1.05)` : "scale(1.05)";
     moveSpot(key);
   } else $("#spot").classList.remove("on");
   $$(".seat").forEach((s) => { if (s.dataset.seat !== key) s.style.transform = ""; });
 }
-
 function captionFor(who) {
   $("#cruxes").hidden = true;
   $("#plate").hidden = true;
@@ -512,7 +488,6 @@ function captionFor(who) {
   $("#capAv").innerHTML = `<img src="${s ? portrait(who) : "/brand/ais-symbol.png"}" alt="">`;
   $("#capWho").textContent = s ? s.name : "The Chair";
 }
-
 function chairSays(text, { dots = false, tag = "" } = {}) {
   setSpeaker(null);
   captionFor(null);
@@ -522,7 +497,6 @@ function chairSays(text, { dots = false, tag = "" } = {}) {
   p.innerHTML = esc(text) + (dots ? '<span class="dots"><i></i><i></i><i></i></span>' : "");
   $("#capSub").textContent = "";
 }
-
 async function speak(key, text, { tag = "", target = null, sub = "" } = {}) {
   setSpeaker(key, target);
   captionFor(key);
@@ -530,7 +504,7 @@ async function speak(key, text, { tag = "", target = null, sub = "" } = {}) {
   $("#capSub").textContent = "";
   const p = $("#capText");
   p.className = "cap-text";
-  const words = text.split(" ").filter(Boolean);
+  const words = (text || "I'll put it in my card.").split(" ").filter(Boolean);
   p.innerHTML = words.map((w) => `<span class="w">${esc(w)}</span> `).join("");
   const spans = $$(".w", p);
   for (let i = 0; i < words.length; i++) {
@@ -542,15 +516,13 @@ async function speak(key, text, { tag = "", target = null, sub = "" } = {}) {
     const per = dur / (shapes.length + 1);
     for (const sh of shapes) { setShape(key, sh); await player.sleep(per); }
     setShape(key, "base");
-    await player.sleep(per + (/[.!?]["”)]?$/.test(w) ? 340 : /[,;:]$/.test(w) ? 170 : 25));
+    await player.sleep(per + (/[.!?."']$/.test(w) ? 340 : /[,;:]$/.test(w) ? 170 : 25));
   }
   spans.forEach((s) => s.classList.add("on"));
   setShape(key, "base");
   $("#capSub").innerHTML = sub;
   await player.sleep(1300);
 }
-
-// idle blinking for everyone, so the room feels alive between lines
 const blinking = new Set();
 function startBlinking() {
   const blink = (key) => {
@@ -563,11 +535,14 @@ function startBlinking() {
   };
   state.table.filter((k) => !blinking.has(k)).forEach((k, i) => { blinking.add(k); setTimeout(() => blink(k), 600 + i * 530); });
 }
-
 async function onSeatDone(ev) {
   const { round, seat, text, parsed, quotes } = ev;
+  if (!state.table.includes(seat)) {
+    const next = [...new Set([...state.active, seat])];
+    state.active = next;
+    renderSeats(next);
+  }
   state.cards[round][seat] = { text, parsed, quotes };
-  const s = state.byKey[seat];
   const top = topOption(parsed.optionScores);
   const line = lineFor(round, parsed);
   let tag = ROUND_NAME[round], sub = "", target = null;
@@ -586,44 +561,40 @@ async function onSeatDone(ev) {
   } else {
     const v = parsed.vote || "endorse";
     tag = `Votes ${v}`;
-
   }
   feedCard(round, seat, parsed);
   await speak(seat, line || "I'll put it in my card.", { tag, target, sub });
-
   const pl = $(`#plate-${seat}`);
-  const chip = $(".chip", pl);
-  chip.hidden = round === 3; // the vote stamp says it
-  chip.className = "chip";
-  if (round === 3) {
-    const v = parsed.vote || "endorse";
-    chip.textContent = v;
-    chip.classList.add(v);
-    $(`#seat-${seat} .vote`)?.remove();
-    const stamp = document.createElement("div");
-    stamp.className = `vote ${v}`;
-    stamp.textContent = v.toUpperCase();
-    $(`#seat-${seat}`).appendChild(stamp);
-  } else chip.textContent = stanceWord(parsed.stance);
-  if (top) { const sc = $(".score", pl); sc.hidden = false; sc.textContent = `${top.id} ${top.v}`; sc.title = `Highest score: option ${top.id}`; }
+  if (pl) {
+    const chip = $(".chip", pl);
+    chip.hidden = round === 3;
+    chip.className = "chip";
+    if (round === 3) {
+      const v = parsed.vote || "endorse";
+      chip.textContent = v;
+      chip.classList.add(v);
+      $(`#seat-${seat} .vote`)?.remove();
+      const stamp = document.createElement("div");
+      stamp.className = `vote ${v}`;
+      stamp.textContent = v.toUpperCase();
+      $(`#seat-${seat}`).appendChild(stamp);
+    } else chip.textContent = stanceWord(parsed.stance);
+    if (top) { const sc = $(".score", pl); sc.hidden = false; sc.textContent = `${top.id} ${top.v}`; sc.title = `Highest score: option ${top.id}`; }
+  }
   setSpeaker(null);
-  void s;
 }
-
 function stanceWord(t = "") {
   const m = t.match(/strong yes|conditional yes|strong no|yes|no/i);
   if (!m) return "Spoke";
   const w = m[0].toLowerCase();
   return w === "conditional yes" ? "Yes, if" : w[0].toUpperCase() + w.slice(1);
 }
-
 function topOption(scores = {}) {
   const e = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
   return e ? { id: e[0], v: e[1] } : null;
 }
 const shorten = (t, n) => (t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t);
 const face = (k) => `<img src="${portrait(k)}" alt="${esc(state.byKey[k]?.short || k)}" title="${esc(state.byKey[k]?.short || k)}">`;
-
 async function onCruxes(ev) {
   setSpeaker(null);
   $("#caption").hidden = true;
@@ -637,7 +608,6 @@ async function onCruxes(ev) {
   feedAppend(f);
   await player.sleep(3500 + 1800 * ev.cruxes.length);
 }
-
 async function onDraft(d) {
   chairSays(`Proposal: ${d.label} on option ${d.option}. ${firstSentences(clean(d.recommendation), 140)}`, { tag: "Up for a vote" });
   const f = document.createElement("div");
@@ -646,7 +616,6 @@ async function onDraft(d) {
   feedAppend(f);
   await player.sleep(4200);
 }
-
 // ------------------------------------------------------------- rebuttal arcs
 function drawLinks() {
   const svg = $("#links");
@@ -664,7 +633,6 @@ function drawLinks() {
       return `<path class="${i < links.length - 1 ? "old" : ""}" d="M${a.x},${y1} Q${mx},${my} ${b.x},${y2}" stroke="${col}" marker-end="url(#arrow)"/>`;
     }).join("");
 }
-
 // ------------------------------------------------------------- feed + cards
 function feedAppend(node) {
   const feed = $("#feed");
@@ -690,54 +658,85 @@ function feedCard(round, seat, parsed) {
   d.innerHTML = `<img class="av" src="${portrait(seat)}" alt=""><div><div class="h">${esc(s.short)}<span class="r">${esc(what)}</span></div><p>${esc(lineFor(round, parsed, 105))}</p></div>`;
   feedAppend(d);
 }
-
 function openCard(seat, round) {
   const s = state.byKey[seat];
   const rounds = [3, 2, 1].filter((r) => state.cards[r][seat]);
   const r = round || rounds[0];
   const c = state.cards[r]?.[seat];
+  const p = c?.parsed || {};
+  const badges = [];
+  if (p.assumptions?.length) badges.push(`<span class="wr-badge warn">${p.assumptions.length} [ASSUMPTION]</span>`);
+  if (p.missingData) badges.push(`<span class="wr-badge bad">MISSING DATA</span>`);
   $("#cardBody").innerHTML = `
-    <div class="card-head"><img src="${portrait(seat)}" alt=""><div><div class="label">${esc(s.pillar)}</div><h3>${esc(s.name)}</h3><p class="muted" style="margin:0">Owns the question: ${esc(s.question)}</p></div></div>
+    <div class="card-head"><img src="${portrait(seat)}" alt=""><div><div class="label">${esc(s.pillar)}</div><h3>${esc(s.name)}</h3><p class="muted" style="margin:0">Owns the question: ${esc(s.question)}</p>${badges.length ? `<div style="display:flex;gap:6px;margin-top:6px;">${badges.join("")}</div>` : ""}</div></div>
     ${rounds.length > 1 ? `<p style="margin:0 0 6px">${rounds.slice().reverse().map((x) => `<button class="ghost" data-r="${x}" style="margin-right:6px">${ROUND_NAME[x]}</button>`).join("")}</p>` : ""}
-    ${c ? `<pre>${esc(c.text)}</pre>${c.quotes.length ? `<ul class="qcheck">${c.quotes.map((q) => `<li class="${q.verified ? "" : "bad"}">"${esc(shorten(q.quote, 110))}" (${q.source}) ${q.verified ? "verified in the brain" : "not found in the brain"}</li>`).join("")}</ul>` : ""}` : `<p class="muted">This seat has not spoken yet.</p>`}
+    ${c ? `<pre>${esc(c.text)}</pre>${c.quotes.length ? `<ul class="qcheck">${c.quotes.map((q) => `<li class="${q.verified ? "" : "bad"}">"${esc(shorten(q.quote, 110))}" (${q.source}) ${q.verified ? "[VERIFIED QUOTE]" : "[UNVERIFIED QUOTE]"}</li>`).join("")}</ul>` : ""}` : `<p class="muted">This seat has not spoken yet.</p>`}
     <p class="muted" style="font-size:12px">A simulated advisor built from ${esc(s.name)}'s public work. Not the person.</p>`;
   $$("#cardBody [data-r]").forEach((b) => b.addEventListener("click", () => openCard(seat, Number(b.dataset.r))));
   const dlg = $("#cardDialog");
   if (!dlg.open) dlg.showModal();
 }
-
 // ------------------------------------------------------------- verdict
-// the Chair should write display names; map any raw seat key just in case
-const seatKey = (x) => { const k = String(x).toLowerCase().replace(/\s+/g, ""); return state.byKey[k] ? k : state.seats.find((s) => s.short.toLowerCase() === String(x).toLowerCase() || s.name.toLowerCase() === String(x).toLowerCase())?.key; };
+const seatKey = (x) => {
+  const raw = String(x || "").trim();
+  const k = raw.toLowerCase().replace(/\s+/g, "");
+  return state.byKey[k]
+    ? k
+    : state.seats.find(
+        (s) => s.key.toLowerCase() === raw.toLowerCase() || s.short.toLowerCase() === raw.toLowerCase() || s.name.toLowerCase() === raw.toLowerCase()
+      )?.key;
+};
 const seatName = (x) => state.byKey[seatKey(x)]?.short || x;
-
 function labelClass(l) { return /DON'T/.test(l) ? "dont" : /RESHAPE/.test(l) ? "reshape" : /WAIT/.test(l) ? "wait" : "go"; }
-
 function onVerdict(ev) {
   const v = ev.verdict;
   state.verdict = ev;
   setStep("verdict");
   setSpeaker(null);
+  $$(".seat").forEach((el) => el.classList.remove("thinking", "musing"));
   $("#caption").hidden = true;
   $("#cruxes").hidden = true;
   state.links = [];
   drawLinks();
   $("#stage").classList.remove("live");
+  $("#planBtn").hidden = false;
   updateOptions(v.scores);
-  const opt = (id) => state.options.find((o) => o.id === id)?.label || id;
+  if (!state.businessPlan && state.session) {
+    fetch(`/api/sessions/${encodeURIComponent(state.session)}/business-plan`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.plan) {
+          state.businessPlan = j.plan;
+          emitUiState("business_plan", { plan: j.plan });
+        }
+      })
+      .catch(() => {});
+  }
   const seats = ev.seats;
   const mk = seatKey(v.minority.seat);
   const short = (t, n) => esc(shorten(clean(t || ""), n));
+  const optStats = v.optimization;
   const html = `
     <div class="v-top">
       <div><div class="label">The council's verdict</div><span class="v-label ${labelClass(v.label)}">${esc(v.label)}</span></div>
-      <div class="actions"><button class="pill" type="button" data-pdf>Download PDF</button><button class="ghost" data-close>Back to the table</button></div>
+      <div class="actions">
+        <button class="ghost" type="button" data-open-plan="${esc(state.session || "")}">Business plan &amp; tips</button>
+        <button class="ghost" type="button" data-download-html="${esc(state.session || "")}">Download HTML</button>
+        <button class="pill" type="button" data-pdf>Download PDF</button>
+        <button class="ghost" data-close>Back to the table</button>
+      </div>
     </div>
     <p class="v-call">${esc(v.call)}</p>
+    ${v.override_note ? `<div class="feed-note" style="margin-bottom:12px;border-color:rgba(255,144,37,.45);"><b>Rule Override:</b> ${esc(v.override_note)}</div>` : ""}
     <div class="v-grid">
-      <div class="v-sec"><h3>Scores</h3><div class="v-opts">${state.options.map((o) => `
-        <div class="opt ${o.id === v.recommended ? "lead" : ""}"><span class="id">${o.id}</span><span class="label">${esc(o.label)}</span><span class="val">${v.scores[o.id]?.score ?? "-"}</span><span class="bar"><i style="width:${(v.scores[o.id]?.score || 0) * 10}%"></i></span></div>`).join("")}</div>
-        <p class="v-meta">Confidence ${v.confidence ?? "-"}/10${v.votes ? ` · ${v.votes.endorse || 0} endorse, ${v.votes.amend || 0} amend, ${v.votes.dissent || 0} dissent` : ""}</p>
+      <div class="v-sec"><h3>Scores</h3><div class="v-opts">${state.options.map((o) => {
+        const prob = optStats?.probBest?.[o.id];
+        const p10 = optStats?.p10Downside?.[o.id];
+        return `
+        <div class="opt ${o.id === v.recommended ? "lead" : ""}"><span class="id">${o.id}</span><span class="label">${esc(o.label)}${prob != null ? ` <small class="muted">(${Math.round(prob * 100)}% win · P10 ${p10})</small>` : ""}</span><span class="val">${v.scores[o.id]?.score ?? "-"}</span><span class="bar"><i style="width:${(v.scores[o.id]?.score || 0) * 10}%"></i></span></div>`;
+      }).join("")}</div>
+        <p class="v-meta">Confidence ${v.confidence ?? "-"}/10${v.spread != null ? ` · Spread ${v.spread}` : ""}${v.votes ? ` · ${v.votes.endorse || 0} endorse, ${v.votes.amend || 0} amend, ${v.votes.dissent || 0} dissent` : ""}</p>
+        ${optStats?.sensitivity?.[0]?.note ? `<p class="v-meta">${esc(optStats.sensitivity[0].note)}</p>` : ""}
       </div>
       <div class="v-sec"><h3>Why</h3><ul class="v-why">${v.why.slice(0, 3).map((w) => { const k = seatKey(w.seat); return `<li>${k ? `<img class="av" src="${portrait(k)}" alt="">` : ""}<span>${short(w.point, 150)}</span></li>`; }).join("")}</ul></div>
       <div class="v-sec"><h3>Watch out</h3><div class="minority"><div class="who">${mk ? `<img class="av" src="${portrait(mk)}" alt="">` : ""}${esc(seatName(v.minority.seat))}</div><q>${short(v.minority.quote, 170)}</q></div></div>
@@ -750,7 +749,7 @@ function onVerdict(ev) {
         <div class="v-sec"><h3>Conditions</h3><ol>${v.conditions.map((c) => `<li>${esc(c)}</li>`).join("")}</ol></div>
         <div class="v-sec v-wide"><h3>Scorecard</h3>
           <table class="scorecard"><thead><tr><th>Seat</th><th>Weight</th>${state.options.map((o) => `<th>${o.id}</th>`).join("")}<th>Their line</th></tr></thead><tbody>
-          ${seats.map((x) => { const s = state.byKey[x.key]; return `<tr><td><span class="who"><img class="av" src="${portrait(x.key)}" alt="">${esc(s.short)}</span></td><td class="n">${x.weight}</td>${state.options.map((o) => `<td class="n">${x.optionScores?.[o.id] ?? "-"}</td>`).join("")}<td class="line">${short(x.oneLine, 150)}</td></tr>`; }).join("")}
+          ${seats.map((x) => { const s = state.byKey[x.key] || { short: x.key }; return `<tr><td><span class="who"><img class="av" src="${portrait(x.key)}" alt="">${esc(s.short)}</span></td><td class="n">${x.weight}</td>${state.options.map((o) => `<td class="n">${x.optionScores?.[o.id] ?? "-"}</td>`).join("")}<td class="line">${short(x.oneLine, 150)}</td></tr>`; }).join("")}
           </tbody></table>
           <p class="muted" style="font-size:11.5px;margin-top:8px">Weighted by how much each pillar matters here. ${state.options.map((o) => `${o.id}: ${esc(v.scores[o.id]?.math || "")}`).join(" · ")}</p></div>
         <div class="v-sec"><h3>Cheapest test</h3><p>${esc(v.cheapest_test)}</p><h3>Revisit</h3><p>${esc(v.revisit)}</p></div>
@@ -762,7 +761,7 @@ function onVerdict(ev) {
   $("#verdictBody").innerHTML = html;
   const plate = $("#plate");
   plate.hidden = false;
-  plate.innerHTML = `<div class="label">The council's verdict</div><span class="v-label ${labelClass(v.label)}">${esc(v.label)}</span><p>${esc(firstSentences(clean(v.call), 150))}</p><div class="row"><button type="button" id="plateOpen">Read the verdict</button><button type="button" data-pdf>Download PDF</button><button type="button" class="alt" id="plateReplay">Replay this council</button></div>`;
+  plate.innerHTML = `<div class="label">The council's verdict</div><span class="v-label ${labelClass(v.label)}">${esc(v.label)}</span><p>${esc(firstSentences(clean(v.call), 150))}</p><div class="row"><button type="button" id="plateOpen">Read the verdict</button><button type="button" data-open-plan="${esc(state.session || "")}">Business plan</button><button type="button" data-download-html="${esc(state.session || "")}">Download HTML</button><button type="button" data-pdf>Download PDF</button><button type="button" class="alt" id="plateReplay">Replay</button></div>`;
   $("#plateOpen").addEventListener("click", () => ($("#verdictSheet").hidden = false));
   $("#plateReplay").addEventListener("click", () => replay(state.session));
   $("#playbar").hidden = true;
@@ -772,17 +771,15 @@ function onVerdict(ev) {
   feedAppend(f);
   setTimeout(() => { if (state.verdict === ev) $("#verdictSheet").hidden = false; }, 1600);
 }
-
 // ------------------------------------------------------------- history + replay
 async function openHistory() {
   const { sessions } = await fetch("/api/sessions").then((x) => x.json());
   $("#historyList").innerHTML = sessions.length
-    ? sessions.map((s) => `<li><button data-id="${esc(s.id)}"><b>${esc(s.title)}</b><small>${esc(s.id.slice(0, 10))} · ${esc(s.mode)} · ${esc(s.status)}</small></button>${s.status === "done" ? `<button class="pdf" type="button" data-pdf="${esc(s.id)}" title="Download the verdict as a PDF">PDF</button>` : ""}</li>`).join("")
+    ? sessions.map((s) => `<li><button data-id="${esc(s.id)}"><b>${esc(s.title)}</b><small>${esc(s.id.slice(0, 10))} · ${esc(s.mode)} · ${esc(s.status)}</small></button>${s.status === "done" ? `<button class="pdf" type="button" data-open-plan="${esc(s.id)}" title="Open business plan & action tracker">Plan</button><button class="pdf" type="button" data-download-html="${esc(s.id)}" title="Download standalone Business Plan HTML">HTML</button><button class="pdf" type="button" data-pdf="${esc(s.id)}" title="Download the verdict as a PDF">PDF</button>` : ""}</li>`).join("")
     : '<li class="muted">No sessions yet. Convene the council once and it shows up here.</li>';
   $$("#historyList button[data-id]").forEach((b) => b.addEventListener("click", () => { $("#historyDialog").close(); replay(b.dataset.id); }));
   $("#historyDialog").showModal();
 }
-
 async function replay(id) {
   const j = await fetch(`/api/sessions/${encodeURIComponent(id)}`).then((x) => x.json());
   begin(id);
@@ -792,10 +789,7 @@ async function replay(id) {
     player.push(ev);
   }
 }
-
 // ------------------------------------------------------------- waiting on Claude Code
-// A live council goes quiet for minutes while the seats write in parallel. Instead of a
-// frozen table, say what is happening, how long it has been, and what each seat is weighing.
 const SAME_TIME = "The advisors all write at the same time in Claude Code. Their lines play here as soon as the round is in.";
 function waitCopy(phase) {
   const n = state.setup?.mode === "quick" ? 2 : 3;
@@ -806,12 +800,11 @@ function waitCopy(phase) {
     round3: ["Round 3 of " + n, "The advisors are voting on the Chair's proposal.", SAME_TIME],
     cruxes: ["Between rounds", "The Chair is reading the openings and finding where they disagree.", "The fight shows up here next, then the debate starts."],
     draft: ["Between rounds", "The Chair is turning the debate into a proposal for the vote.", "Next, every advisor votes on it."],
-    skip3: ["Last step", "The Chair is scoring the room and writing the verdict.", "When it lands, you can download it as a PDF."],
-    verdict: ["Last step", "The Chair is scoring the room and writing the verdict.", "When it lands, you can download it as a PDF."],
+    skip3: ["Last step", "The Chair is scoring the room and writing the verdict.", "When it lands, you can download it as a PDF or HTML plan."],
+    verdict: ["Last step", "The Chair is scoring the room and writing the verdict & business plan.", "When it lands, you can download HTML or PDF."],
   }[phase] || ["Working", "The council is working.", ""];
 }
 const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-
 function hideWait() {
   const w = $("#waitcard");
   if (w.hidden) return;
@@ -820,7 +813,6 @@ function hideWait() {
   if (state.capWasShown) $("#caption").hidden = false;
   if (state.playbarWasShown) $("#playbar").hidden = false;
 }
-
 function tickWait() {
   const w = state.wait;
   const idle = !player.busy && !player.q.length;
@@ -830,7 +822,6 @@ function tickWait() {
     state.capWasShown = !$("#caption").hidden;
     $("#caption").hidden = true;
     $("#cruxes").hidden = true;
-    // speed controls do nothing while the room waits, and they would cover the card
     state.playbarWasShown = !$("#playbar").hidden;
     $("#playbar").hidden = true;
     card.hidden = false;
@@ -851,7 +842,6 @@ function tickWait() {
     const done = seats.filter((k) => state.cards[round][k]).length;
     bar.classList.toggle("indeterminate", done === 0);
     $("#wcBar").style.width = done ? Math.round((done / seats.length) * 100) + "%" : "";
-    // every few seconds, show what one of the still-thinking seats is weighing
     const pending = seats.filter((k) => !state.cards[round][k]);
     if (pending.length && Date.now() - (state.museAt || 0) > 5200) {
       state.museAt = Date.now();
@@ -871,13 +861,11 @@ function tickWait() {
     $$(".seat.musing").forEach((e) => e.classList.remove("musing"));
   }
 }
-
 function openGuide() {
   $("#guideBody").innerHTML = GUIDE;
   const d = $("#guideDialog");
   if (!d.open) d.showModal();
 }
-
 // ------------------------------------------------------------- PDF
 async function savePdf(btn) {
   const id = btn.dataset.pdf;
@@ -885,14 +873,20 @@ async function savePdf(btn) {
   const old = btn.textContent;
   btn.textContent = "Making PDF...";
   try {
-    let setup = state.setup, verdict = state.verdict;
-    if (id) { // a past session from the history list
+    const sid = id || state.session;
+    let setup = state.setup, verdict = state.verdict, businessPlan = state.businessPlan;
+    if (id) {
       const j = await fetch("/api/sessions/" + encodeURIComponent(id)).then((x) => x.json());
       setup = j.events.find((e) => e.type === "setup");
       verdict = [...j.events].reverse().find((e) => e.type === "verdict");
+      businessPlan = [...j.events].reverse().find((e) => e.type === "business_plan")?.plan || null;
+    }
+    if (!businessPlan && sid) {
+      const bp = await fetch(`/api/sessions/${encodeURIComponent(sid)}/business-plan`).then((x) => x.ok ? x.json() : null).catch(() => null);
+      businessPlan = bp?.plan || null;
     }
     if (!setup || !verdict) throw new Error("This council has no verdict yet.");
-    await downloadVerdictPdf({ setup, verdict, byKey: state.byKey, id: id || state.session });
+    await downloadVerdictPdf({ setup, verdict, businessPlan, byKey: state.byKey, id: sid });
   } catch (e) {
     console.error(e);
     toast("Couldn't make the PDF: " + (e.message || e));
@@ -901,10 +895,9 @@ async function savePdf(btn) {
     btn.textContent = old;
   }
 }
-
 // ------------------------------------------------------------- misc
 let toastTimer;
-function toast(msg) {
+export function toast(msg) {
   const t = $("#toast");
   t.textContent = msg;
   t.hidden = false;
@@ -917,5 +910,6 @@ async function refreshUsage() {
   const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
   $("#usage").textContent = `${u.calls} calls · ${k(u.input + u.cacheRead + u.cacheWrite)} in · ${k(u.output)} out`;
 }
-
 boot();
+
+

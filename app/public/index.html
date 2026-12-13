@@ -27,12 +27,14 @@
     </ol>
     <div class="top-actions">
       <span class="usage" id="usage" title="Tokens used by this app since it started"></span>
+      <button class="ghost" id="memoryBtn" type="button">My Memory</button>
+      <button class="ghost" id="planBtn" type="button" hidden>Business Plan</button>
+      <button class="ghost" id="warroomBtn" type="button">Optimizer &amp; Audit</button>
       <button class="ghost" id="guideBtn" type="button">How it works</button>
       <button class="ghost" id="historyBtn" type="button">Past sessions</button>
       <button class="ghost" id="newBtn" type="button" hidden>New question</button>
     </div>
   </header>
-
   <div class="topic" id="topic" hidden>
     <div class="topic-main">
       <div class="label">On the table</div>
@@ -40,7 +42,6 @@
     </div>
     <div class="options" id="options"></div>
   </div>
-
   <main class="layout">
     <section class="stage-wrap" aria-label="The council table">
       <div class="stage" id="stage">
@@ -50,7 +51,6 @@
         <div class="table" id="table" aria-hidden="true"><img class="etch" src="/brand/ais-symbol.png" alt=""></div>
         <div id="plates"></div>
         <svg class="links" id="links" aria-hidden="true"></svg>
-
         <div class="center" id="center">
           <div class="waiting" id="waiting" hidden>
             <span class="pulse"><i></i>The room is open</span>
@@ -59,7 +59,6 @@
             <code>/roast-room should I ...</code>
             <div class="row"><button class="ghost" type="button" id="waitGuide">What to put in your question</button><button class="ghost" type="button" id="waitHistory">Watch a past council</button></div>
           </div>
-
           <form class="composer" id="composer" hidden>
             <h2 data-type>What decision do you need help with?</h2>
             <textarea id="prompt" rows="3" placeholder="Give them the decision, your options, a few numbers (revenue, cash, team), and which way you're leaning." required minlength="10"></textarea>
@@ -72,7 +71,6 @@
               <button class="convene" type="submit" id="convene">Convene the council</button>
             </div>
           </form>
-
           <div class="caption" id="caption" hidden>
             <div class="cap-head">
               <span class="cap-av" id="capAv"></span>
@@ -82,7 +80,6 @@
             <p class="cap-text" id="capText"></p>
             <div class="cap-sub" id="capSub"></div>
           </div>
-
           <div class="waitcard" id="waitcard" hidden aria-live="polite">
             <div class="wc-top"><span class="wc-step" id="wcStep"></span><span class="wc-time" id="wcTime"></span></div>
             <p class="wc-head" id="wcHead"></p>
@@ -91,11 +88,9 @@
             <div class="wc-bar"><i id="wcBar"></i></div>
             <p class="wc-nudge" id="wcNudge" hidden>Nothing new for a while? Check Claude Code. It may be waiting for you to answer or approve something.</p>
           </div>
-
           <div class="cruxes" id="cruxes" hidden></div>
           <div class="plate" id="plate" hidden></div>
         </div>
-
         <div class="playbar" id="playbar" hidden>
           <span class="queue" id="queueInfo"></span>
           <div class="speed" role="radiogroup" aria-label="Playback speed">
@@ -107,7 +102,6 @@
         </div>
       </div>
     </section>
-
     <aside class="panel" aria-label="Key points">
       <div class="panel-head" id="panelHead">Key points</div>
       <div class="tabpanel" id="feed">
@@ -115,31 +109,41 @@
       </div>
     </aside>
   </main>
-
   <div class="sheet" id="verdictSheet" hidden>
     <div class="sheet-inner" id="verdictBody"></div>
   </div>
-
   <dialog id="cardDialog" class="card-dialog">
     <div id="cardBody"></div>
     <form method="dialog"><button class="ghost">Close</button></form>
   </dialog>
-
   <dialog id="guideDialog" class="card-dialog">
     <div id="guideBody"></div>
     <form method="dialog"><button class="ghost">Close</button></form>
   </dialog>
-
   <dialog id="historyDialog" class="card-dialog">
     <h3>Past sessions</h3>
     <p class="muted">Replay a council exactly as it happened.</p>
     <ul class="history" id="historyList"></ul>
     <form method="dialog"><button class="ghost">Close</button></form>
   </dialog>
-
+  <dialog id="planDialog" class="card-dialog wide-dialog">
+    <div id="planBody"></div>
+    <form method="dialog" style="margin-top:14px;"><button class="ghost">Close</button></form>
+  </dialog>
+  <dialog id="memoryDialog" class="card-dialog wide-dialog">
+    <div id="memoryBody"></div>
+    <form method="dialog" style="margin-top:14px;"><button class="ghost">Close</button></form>
+  </dialog>
+  <dialog id="warroomDialog" class="card-dialog">
+    <div id="warroomBody"></div>
+    <form method="dialog"><button class="ghost">Close</button></form>
+  </dialog>
   <div class="toast" id="toast" hidden></div>
   <p class="disclaimer">Simulated advisors built from each person's public work and drawn as caricatures. They are not the people and do not speak for them.</p>
-
   <script src="/app.js" type="module"></script>
+  <script src="/plan-export.js" type="module"></script>
+  <script src="/warroom.js" type="module"></script>
 </body>
 </html>
+
+

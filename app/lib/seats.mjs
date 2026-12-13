@@ -1,10 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AGENTS_DIR, BRAINS_DIR, ROSTER } from "./env.mjs";
-
-// Every seat lives in the skill's roster.json (the /newroaster skill adds to it). SEATS and
-// byKey are filled in place, so a seat added while the room is running shows up on the next
-// read without a restart.
 export const SEATS = [];
 export const byKey = {};
 export const BOARD = { mode: "default", default: [] };
@@ -26,20 +22,20 @@ export function loadRoster() {
   brainText.clear();
   return SEATS;
 }
-/** The seats at the table when no one picked: the saved default board. */
 export const defaultBoard = () => (loadRoster(), BOARD.default.slice());
-
 const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "");
 const stripFront = (t) => t.replace(/^---[\s\S]*?\n---\n/, "");
-
 const systemCache = new Map();
-/** The seat's agent instructions plus its brain, loaded inline (the API has no file tools). */
 export function systemFor(key) {
   if (systemCache.has(key)) return systemCache.get(key);
   const s = byKey[key];
+  if (!s) throw new Error(`unknown seat: ${key}`);
   const agent = stripFront(read(path.join(AGENTS_DIR, `council-${key}.md`)));
   const brain = ["_hot.md", "frameworks.md", "positions.md", "principles.md", "voice.md"]
-    .map((f) => `\n\n===== brains/${s.slug}/${f} =====\n` + read(path.join(BRAINS_DIR, s.slug, f)))
+    .map((f) => {
+      const content = read(path.join(BRAINS_DIR, s.slug, f));
+      return content ? `\n\n===== brains/${s.slug}/${f} =====\n${content}` : "";
+    })
     .join("");
   const text =
     agent +
@@ -49,8 +45,6 @@ export function systemFor(key) {
   systemCache.set(key, system);
   return system;
 }
-
-// ---------- quote verification against the brain ----------
 const norm = (s) =>
   s.toLowerCase().replace(/[‘’]/g, "'").replace(/'\s+(t|s|re|ll|ve|d|m)\b/g, "'$1")
     .replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -63,7 +57,6 @@ function brainNorm(key) {
   }
   return brainText.get(key);
 }
-/** Quotes the seat attributed to a source id, each marked verified or not. */
 export function checkQuotes(key, text) {
   const out = [];
   const re = /["“]([^"“”\n]{20,400})["”][^\n"]{0,40}?[(\[](S\d{3})/g;
@@ -72,15 +65,14 @@ export function checkQuotes(key, text) {
   while ((m = re.exec(text))) {
     const q = norm(m[1]);
     if (q.split(" ").length < 5) continue;
-    out.push({ quote: m[1], source: m[2], verified: hay.includes(q) || hay.replace(/ /g, "").includes(q.replace(/ /g, "")) });
+    out.push({
+      quote: m[1],
+      source: m[2],
+      verified: hay.includes(q) || hay.replace(/ /g, "").includes(q.replace(/ /g, "")),
+    });
   }
   return out;
 }
-
-// ---------- names ----------
-/** A seat named somewhere in a short piece of text: full name first, then short name, then
- * surname. Two seats can share a surname (Alex and Leila Hormozi), so the surname only counts
- * when one seat has it, or when it is also that seat's short name. */
 export function seatIn(text) {
   const t = ` ${String(text || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ")} `;
   const has = (w) => w && t.includes(` ${w.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").trim()} `);
@@ -91,27 +83,46 @@ export function seatIn(text) {
       return has(sur) && (same.length === 1 || s.short.toLowerCase() === sur);
     }) || null;
 }
-
-// ---------- card parsing ----------
 const field = (text, label) => {
-  // label at line start, or after a "·" or "|" when several fields share a line
   const m = text.match(new RegExp(`(?:^|[·|])[ \\t]*\\**${label}\\**[ \\t]*:[ \\t]*([^\\n·]+)`, "im"));
   return m ? m[1].replace(/\*+/g, "").trim() : "";
 };
 const num = (s) => { const m = (s || "").match(/(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : null; };
-
 export function parseOptionScores(text, optionIds) {
-  // the option line itself uses "·" between options, so read to end of line
   const lm = text.match(/OPTION SCORES\**[ \t]*:[ \t]*([^\n]+)/i);
   const line = (lm ? lm[1] : "").split(/PILLAR SCORE|CONFIDENCE|FINAL SCORE/i)[0];
   const scores = {};
   for (const id of optionIds) {
-    const m = line.match(new RegExp(`\\b${id}\\b\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)`));
+    const m = line.match(new RegExp(`(?:\\b${id}\\b|\\[${id}\\])\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)`));
     if (m) scores[id] = Math.max(0, Math.min(10, Number(m[1])));
   }
   return scores;
 }
-
+export function parseOptionRanges(text, optionIds, defaultSpread = 1) {
+  const lm = text.match(/OPTION SCORES\**[ \t]*:[ \t]*([^\n]+)/i);
+  const line = (lm ? lm[1] : "").split(/PILLAR SCORE|CONFIDENCE|FINAL SCORE/i)[0];
+  const baseScores = parseOptionScores(text, optionIds);
+  const ranges = {};
+  for (const id of optionIds) {
+    if (typeof baseScores[id] !== "number") continue;
+    const base = baseScores[id];
+    const rm = line.match(
+      new RegExp(`(?:\\b${id}\\b|\\[${id}\\])\\s*[:=]?\\s*\\d+(?:\\.\\d+)?(?:\\/10)?\\s*\\(\\s*(\\d+(?:\\.\\d+)?)\\s*(?:-|to|–)\\s*(\\d+(?:\\.\\d+)?)\\s*\\)`, "i")
+    );
+    if (rm) {
+      const a = Math.max(0, Math.min(10, Number(rm[1])));
+      const b = Math.max(0, Math.min(10, Number(rm[2])));
+      ranges[id] = { low: Math.min(a, base, b), base, high: Math.max(a, base, b) };
+    } else {
+      ranges[id] = {
+        low: Math.max(0, Math.round((base - defaultSpread) * 10) / 10),
+        base,
+        high: Math.min(10, Math.round((base + defaultSpread) * 10) / 10),
+      };
+    }
+  }
+  return ranges;
+}
 export function parseCard(text, optionIds) {
   const stance = field(text, "STANCE");
   const ruin = (field(text, "RUIN RISK").match(/none|possible|likely/i) || [""])[0].toLowerCase();
@@ -119,10 +130,13 @@ export function parseCard(text, optionIds) {
   const target = seatIn(disagree.slice(0, 40));
   const voteRaw = field(text, "VOTE");
   const vote = /dissent/i.test(voteRaw) ? "dissent" : /amend/i.test(voteRaw) ? "amend" : /endorse/i.test(voteRaw) ? "endorse" : "";
+  const missingRaw = field(text, "MISSING DATA");
+  const assumptions = [...text.matchAll(/\[ASSUMPTION\]\s*([^\n.;]+)/gi)].map((m) => m[1].trim());
   return {
     stance,
     call: field(text, "THE CALL"),
     optionScores: parseOptionScores(text, optionIds),
+    optionRanges: parseOptionRanges(text, optionIds),
     pillar: num(field(text, "PILLAR SCORE")) ?? num(field(text, "FINAL PILLAR SCORE")),
     finalScore: num(field(text, "FINAL SCORE")),
     confidence: num(field(text, "CONFIDENCE")),
@@ -138,7 +152,10 @@ export function parseCard(text, optionIds) {
     question: field(text, "QUESTION FOR THE FOUNDER"),
     risk: field(text, "THE RISK I SEE"),
     thisWeek: field(text, "WHAT I'D DO THIS WEEK"),
+    missingData: missingRaw && !/^none$/i.test(missingRaw) ? missingRaw : "",
+    assumptions,
   };
 }
-
 loadRoster();
+
+

@@ -1,14 +1,18 @@
-// The Roast Room verdict as a one or two page branded PDF, built in the browser with a
-// vendored jsPDF, so the room still needs nothing installed. White page, Montserrat,
-// AIS Dark Blue type, AIS Blue as the accent only (AIS Brand Guidelines v1).
-
+// The Roast Room verdict & business plan as a branded PDF, built in the browser
+// with a vendored jsPDF, so the room still needs nothing installed.
 const C = {
   ink: [7, 18, 28], soft: [55, 68, 82], mute: [112, 124, 138], rule: [226, 231, 237],
   tint: [243, 246, 249], track: [228, 233, 239], accent: [55, 189, 248], white: [255, 255, 255],
 };
 const LABEL = { go: [63, 207, 142], amber: [255, 144, 37], red: [255, 90, 79] };
 const labelColor = (l) => (/DON'T/.test(l) ? LABEL.red : /RESHAPE|WAIT/.test(l) ? LABEL.amber : LABEL.go);
-
+const CONFIDENCE_PRINCIPLES = [
+  ["Confidence comes from evidence", "Your brain gathers data from your actions. Once you successfully do something, even if you were terrified, your brain realizes you survived and can handle it again."],
+  ["Track your progress", "To fight negative narratives, maintain a system that tracks your actions, not just your moods. Objective data helps you see progress that isn't always obvious day-to-day."],
+  ["Start with tiny tweaks", "Avoid burnout and self-doubt by breaking big goals into tasks so small they are impossible to fail. Consistent small wins build the momentum needed for larger achievements."],
+  ["Emotion follows motion", "Do not wait for fear to vanish before starting. Accept that your brain is wired for survival, not comfort. By being willing to remain uncomfortable while taking action, you prove to yourself that you can move forward despite fear."],
+  ["Carry the fear", "Instead of trying to eliminate fear, treat it as something you can carry with you while you do the hard things anyway."],
+];
 let libReady = null;
 function loadLib() {
   if (window.jspdf) return Promise.resolve();
@@ -21,7 +25,6 @@ function loadLib() {
   });
   return libReady;
 }
-
 const fileCache = {};
 async function fetchBase64(url) {
   if (fileCache[url]) return fileCache[url];
@@ -30,28 +33,24 @@ async function fetchBase64(url) {
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return (fileCache[url] = btoa(bin));
 }
-
 async function addFonts(doc) {
   for (const [file, style] of [["Montserrat-Regular.ttf", "normal"], ["Montserrat-SemiBold.ttf", "semibold"], ["Montserrat-Bold.ttf", "bold"]]) {
     doc.addFileToVFS(file, await fetchBase64(`/brand/fonts/${file}`));
     doc.addFont(file, "Montserrat", style);
   }
 }
-
 const clean = (t) => String(t ?? "").replace(/\s*\((?:S\d+|source[^)]*)[^)]*\)/gi, "").replace(/\*\*/g, "").replace(/[—–]/g, ", ").replace(/\s+/g, " ").trim();
 const dateLine = (id) => {
   const m = String(id || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 };
-
-export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
+export async function downloadVerdictPdf({ setup, verdict: ev, businessPlan = null, byKey, id }) {
   await loadLib();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: "pt", format: "letter", compress: true });
   await addFonts(doc);
   const logo = "data:image/png;base64," + (await fetchBase64("/brand/ais-horizontal-on-light.png"));
-
   const v = ev.verdict;
   const seats = ev.seats || [];
   const options = setup.options || [];
@@ -60,10 +59,8 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
     return Object.values(byKey).find((s) => s.key === t.replace(/\s+/g, "") || s.short.toLowerCase() === t || s.name.toLowerCase() === t || t.includes(s.name.split(" ").pop().toLowerCase()))?.key;
   };
   const who = (x) => byKey[seatKey(x)]?.name || x || "";
-
   const W = 612, H = 792, M = 54, CW = W - M * 2;
   let y = M;
-
   const font = (size, style = "normal", color = C.ink) => { doc.setFont("Montserrat", style); doc.setFontSize(size); doc.setTextColor(...color); };
   const lines = (text, width, size, style = "normal") => { font(size, style); return doc.splitTextToSize(clean(text), width); };
   const lh = (size) => size * 1.42;
@@ -76,7 +73,6 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
     y += ls.length * lh(size) + gap;
   };
   const kicker = (text) => { font(8, "semibold", C.mute); doc.setCharSpace(1.2); doc.text(text.toUpperCase(), M, y + 8); doc.setCharSpace(0); y += 16; };
-  // `keep` is how much of what follows must sit on the same page as the heading
   const section = (title, keep = 70) => {
     ensure(48 + keep);
     y += 10;
@@ -88,7 +84,6 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
   const bullet = (label, text) => {
     const pre = label ? (/[?!.:]$/.test(label.trim()) ? `${label.trim()} ` : `${label}: `) : "";
     font(10.5, "semibold");
-    // a long label (a whole question) gets its own bold line instead of squeezing the text
     if (pre && doc.getTextWidth(pre) > CW * 0.4) {
       const head = lines(label, CW - 14, 10.5, "semibold");
       const body = lines(text, CW - 14, 10.5);
@@ -102,7 +97,6 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
     }
     const preW = pre ? doc.getTextWidth(pre) : 0;
     const body = lines(text, CW - 14 - preW, 10.5);
-    // first line sits after the bold label; the rest wraps under the full width
     const rest = body.length > 1 ? lines(body.slice(1).join(" "), CW - 14, 10.5) : [];
     ensure((1 + rest.length) * lh(10.5) + 4);
     doc.setFillColor(...C.accent); doc.circle(M + 3, y + 6.6, 2.2, "F");
@@ -112,15 +106,13 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
     if (rest.length) doc.text(rest, M + 14, y + 10.5 + lh(10.5), { lineHeightFactor: 1.42 });
     y += (1 + rest.length) * lh(10.5) + 5;
   };
-
   // ---------------------------------------------------------------- header
   doc.addImage(logo, "PNG", M, y, 62, 62 * 374 / 900, "ais-logo", "SLOW");
   font(15, "bold", C.ink); doc.text("Roast Room", W - M, y + 12, { align: "right" });
-  font(8.5, "normal", C.mute); doc.text(`Verdict report · ${dateLine(id)}`, W - M, y + 25, { align: "right" });
+  font(8.5, "normal", C.mute); doc.text(`Executive Decision & Business Plan · ${dateLine(id)}`, W - M, y + 25, { align: "right" });
   y += 40;
   doc.setDrawColor(...C.ink); doc.setLineWidth(1.2); doc.line(M, y, W - M, y);
   y += 26;
-
   // ---------------------------------------------------------------- the decision
   kicker("The decision");
   const title = lines(setup.title || "Untitled decision", CW, 22, "bold");
@@ -130,13 +122,16 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
   const rounds = v.votes ? 3 : 2;
   para(`${setup.mode === "quick" ? "Quick council" : "Full council"} · ${n} advisors · ${rounds} rounds`, { size: 9.5, color: C.mute, gap: 4 });
   if (setup.decision) para(setup.decision, { size: 10.5, color: C.soft, gap: 8 });
-
   // ---------------------------------------------------------------- the verdict box
   const label = String(v.label || "").toUpperCase();
   font(13, "bold");
   const badgeW = doc.getTextWidth(label) + 24;
   const callLines = lines(v.call, CW - 32, 12.5, "semibold");
-  const meta = [`Confidence ${v.confidence ?? "-"}/10`, v.votes ? `${v.votes.endorse || 0} endorse, ${v.votes.amend || 0} amend, ${v.votes.dissent || 0} dissent` : ""].filter(Boolean).join(" · ");
+  const meta = [
+    `Confidence ${v.confidence ?? "-"}/10`,
+    v.spread != null ? `Spread ${v.spread}` : "",
+    v.votes ? `${v.votes.endorse || 0} endorse, ${v.votes.amend || 0} amend, ${v.votes.dissent || 0} dissent` : "",
+  ].filter(Boolean).join(" · ");
   const boxH = 16 + 28 + 12 + callLines.length * lh(12.5) + 8 + 14 + 14;
   ensure(boxH + 10);
   y += 6;
@@ -149,14 +144,18 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
   by += callLines.length * lh(12.5) + 8;
   font(9.5, "normal", C.mute); doc.text(meta, M + 16, by + 9.5);
   y += boxH + 8;
-
+  if (v.override_note) para(`Rule override: ${v.override_note}`, { size: 9.5, style: "semibold", color: LABEL.amber });
   // ---------------------------------------------------------------- scores
-  section("Scores");
+  section("Scores & Quantitative Audit");
   const best = v.recommended;
+  const optStats = v.optimization;
   for (const o of options) {
     const sc = v.scores?.[o.id]?.score;
+    const prob = optStats?.probBest?.[o.id];
+    const p10 = optStats?.p10Downside?.[o.id];
     const isBest = o.id === best;
-    const lab = lines(o.label, CW - 200, 10.5, isBest ? "semibold" : "normal");
+    const optSuffix = prob != null ? ` (${Math.round(prob * 100)}% win, P10 ${p10})` : "";
+    const lab = lines(o.label + optSuffix, CW - 200, 10.5, isBest ? "semibold" : "normal");
     const rowH = Math.max(24, lab.length * lh(10.5) + 6);
     ensure(rowH + 6);
     doc.setFillColor(...(isBest ? C.ink : C.track)); doc.roundedRect(M, y, 20, 20, 5, 5, "F");
@@ -169,15 +168,12 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
     if (isBest) { font(7.5, "semibold", C.accent); doc.text("RECOMMENDED", bx, y + 24); }
     y += rowH + 6;
   }
-  para("Each advisor scores every option from 1 to 10, weighted by how much their area matters to this decision.", { size: 8.5, color: C.mute, gap: 0 });
-
-  // Kept short on purpose: the call, the scores, the reasons, the strongest objection, and
-  // the plan. The full report (conditions, amendments, every card) stays in verdict.md.
+  if (optStats?.sensitivity?.[0]?.note) {
+    para(`Break-even sensitivity: ${optStats.sensitivity[0].note}`, { size: 9, color: C.mute, gap: 4 });
+  }
   if (v.why?.length) { section("Why the council landed here"); for (const w of v.why.slice(0, 3)) bullet(who(w.seat), w.point); }
-
-  // ---------------------------------------------------------------- how each advisor scored it
   if (seats.length) {
-    section("How each advisor scored it", 18 + seats.length * 22); // the table stays on one page
+    section("How each advisor scored it", 18 + seats.length * 22);
     const showVote = Boolean(v.votes);
     const cols = [{ t: "Advisor", w: 150 }, { t: "Weight", w: 52, c: true }, ...options.map((o) => ({ t: o.id, w: 40, c: true })), ...(showVote ? [{ t: "Vote", w: 70 }] : [])];
     const head = () => {
@@ -197,8 +193,10 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
       y += 20; doc.setDrawColor(...C.rule); doc.line(M, y, W - M, y); y += 2;
     }
   }
-
-  // ---------------------------------------------------------------- watch out, what to do
+  if (v.conditions?.length) {
+    section("Hard Conditions Before Commitment");
+    v.conditions.forEach((c, idx) => bullet(`Condition ${idx + 1}`, c));
+  }
   if (v.minority?.quote) {
     section("Watch out");
     para(`${who(v.minority.seat)}: "${clean(v.minority.quote)}"`, { size: 10.5, style: "semibold", color: C.ink, gap: 4 });
@@ -209,10 +207,37 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
     for (const s of (v.next_steps || []).slice(0, 3)) bullet(s.when, s.action);
     if (v.cheapest_test) bullet("Cheapest test", v.cheapest_test);
     if (v.kill_criteria) bullet("Kill it if", v.kill_criteria);
+    if (v.revisit) bullet("Revisit", v.revisit);
+  }
+  // ---------------------------------------------------------------- Business Plan, Marketing & Finance Tips
+  if (businessPlan) {
+    section("Business Plan & Marketing Playbook");
+    if (businessPlan.executive_summary) para(businessPlan.executive_summary, { size: 10.5, style: "semibold", color: C.ink });
+    if (businessPlan.value_proposition) bullet("Value proposition", businessPlan.value_proposition);
+    if (businessPlan.target_customer) bullet("Target customer", businessPlan.target_customer);
+    if (businessPlan.pricing_and_offer) bullet("Offer & pricing", businessPlan.pricing_and_offer);
+    if (businessPlan.marketing_plan?.core_channel) bullet("Core channel", businessPlan.marketing_plan.core_channel);
+    if (businessPlan.marketing_plan?.positioning_hook) bullet("Positioning hook", businessPlan.marketing_plan.positioning_hook);
+    for (const t of (businessPlan.marketing_plan?.tactics || []).slice(0, 3)) bullet("Marketing move", t);
+    section("Finance & Operator Tips");
+    if (businessPlan.finance_plan?.runway_rule) bullet("Runway rule", businessPlan.finance_plan.runway_rule);
+    if (businessPlan.finance_plan?.unit_economics_target) bullet("Unit economics", businessPlan.finance_plan.unit_economics_target);
+    for (const f of (businessPlan.finance_plan?.capital_tips || []).slice(0, 3)) bullet("Finance tip", f);
+    for (const op of (businessPlan.operator_tips || []).slice(0, 3)) bullet("Operator tip", op);
+  }
+  // ---------------------------------------------------------------- Action Confidence & Anti-Fear Rules
+  section("Action Confidence System (Start Without Waiting for Fear to Vanish)");
+  if (businessPlan?.confidence_system?.personal_note) {
+    para(businessPlan.confidence_system.personal_note, { size: 10, style: "semibold", color: C.ink });
+  }
+  for (const [heading, desc] of CONFIDENCE_PRINCIPLES) bullet(heading, desc);
+  if (businessPlan?.confidence_system?.tiny_tweaks?.length) {
+    section("Tiny Tweaks (Impossible-to-Fail Starting Steps)");
+    for (const tw of businessPlan.confidence_system.tiny_tweaks) {
+      bullet("Micro-action", `${tw.step} (Track: ${tw.evidence_metric})`);
+    }
   }
   if (v.fights?.length) { section("Where they fought"); for (const f of v.fights.slice(0, 3)) bullet(f.crux, f.story); }
-
-  // ---------------------------------------------------------------- footer on every page
   const pages = doc.getNumberOfPages();
   for (let p = 1; p <= pages; p++) {
     doc.setPage(p);
@@ -224,8 +249,9 @@ export async function downloadVerdictPdf({ setup, verdict: ev, byKey, id }) {
     font(7.5, "normal", C.mute);
     doc.text(doc.splitTextToSize(v.disclaimer || "Simulated advisors built from each person's public work. They are not the people and do not speak for them.", CW - tagW - 24), M, H - 34, { lineHeightFactor: 1.35 });
   }
-
   const name = `Roast Room - ${String(setup.title || id || "verdict").replace(/[\\/:*?"<>|]+/g, "").slice(0, 80)}.pdf`;
   doc.save(name);
   return name;
 }
+
+

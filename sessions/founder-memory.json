@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "profile": {
+    "name": "",
+    "role": "",
+    "bio": "",
+    "goals": [],
+    "constraints": [],
+    "strengths": [],
+    "updatedAt": ""
+  },
+  "projects": [],
+  "entries": [
+    {
+      "id": "mem-mxln6b84-75a4ac",
+      "timestamp": "2026-12-13T09:29:02.549Z",
+      "category": "decision",
+      "text": "Council \"Take the $4M seed or keep bootstrapping\": verdict GO WITH CONDITIONS (Option B). Turn down the $4M seed and raise the $1M from operator angels once both co-founders sign one memo. Spend it on an onboarding owner first and a closer second.",
+      "projectId": "",
+      "sessionId": "2026-10-09-example-take-the-seed",
+      "dedupeKey": "verdict:2026-10-09-example-take-the-seed",
+      "tags": [
+        "council",
+        "GO WITH CONDITIONS"
+      ]
+    },
+    {
+      "id": "mem-mxln6bxw-c821f7",
+      "timestamp": "2026-12-13T09:29:03.476Z",
+      "category": "evidence",
+      "text": "Real outcome for test-outcome-id (Option A): Succeeded (+20% MRR).",
+      "projectId": "",
+      "sessionId": "test-outcome-id",
+      "dedupeKey": "outcome:test-outcome-id",
+      "tags": [
+        "outcome",
+        "A"
+      ]
+    },
+    {
+      "id": "mem-mxln6ck3-7a4f26",
+      "timestamp": "2026-12-13T09:29:04.275Z",
+      "category": "decision",
+      "text": "Council \"Subwatch test\": verdict GO (Option A). Execute A.",
+      "projectId": "",
+      "sessionId": "9999-12-31-subwatch-mxln6ca8",
+      "dedupeKey": "verdict:9999-12-31-subwatch-mxln6ca8",
+      "tags": [
+        "council",
+        "GO"
+      ]
+    },
+    {
+      "id": "mem-mxln6shn-2c4acd",
+      "timestamp": "2026-12-13T09:29:24.923Z",
+      "category": "decision",
+      "text": "Council \"Subwatch test\": verdict GO (Option A). Execute A.",
+      "projectId": "",
+      "sessionId": "9999-12-31-subwatch-mxln6s7r",
+      "dedupeKey": "verdict:9999-12-31-subwatch-mxln6s7r",
+      "tags": [
+        "council",
+        "GO"
+      ]
+    }
+  ]
+}

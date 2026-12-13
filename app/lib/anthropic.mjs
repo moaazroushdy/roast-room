@@ -1,9 +1,7 @@
 import { env } from "./env.mjs";
-
 const URL = "https://api.anthropic.com/v1/messages";
 const RETRY = new Set([429, 500, 502, 503, 529]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 function headers() {
   return {
     "x-api-key": env("ANTHROPIC_API_KEY"),
@@ -11,7 +9,6 @@ function headers() {
     "content-type": "application/json",
   };
 }
-
 // Running token tally for the whole app, shown in the UI.
 export const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 };
 function addUsage(u = {}) {
@@ -21,7 +18,6 @@ function addUsage(u = {}) {
   usage.cacheWrite += u.cache_creation_input_tokens || 0;
   usage.calls += 1;
 }
-
 /** Stream a message; calls onText(delta) as text arrives. Returns the full text. */
 export async function stream({ model, system, messages, maxTokens = 2000, onText = () => {} }) {
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -29,8 +25,12 @@ export async function stream({ model, system, messages, maxTokens = 2000, onText
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ model, system, messages, max_tokens: maxTokens, stream: true }),
+      signal: AbortSignal.timeout(120000),
     });
-    if (RETRY.has(res.status)) { await sleep(Math.min(30000, 2000 * 2 ** attempt)); continue; }
+    if (RETRY.has(res.status)) {
+      await sleep(Math.min(30000, 2000 * 2 ** attempt));
+      continue;
+    }
     if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
     let text = "";
     let buf = "";
@@ -62,7 +62,6 @@ export async function stream({ model, system, messages, maxTokens = 2000, onText
   }
   throw new Error("Anthropic API kept refusing after retries");
 }
-
 /** One call with structured JSON output matching `schema`. */
 export async function json({ model, system, prompt, schema, maxTokens = 4000 }) {
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -70,12 +69,18 @@ export async function json({ model, system, prompt, schema, maxTokens = 4000 }) 
       method: "POST",
       headers: headers(),
       body: JSON.stringify({
-        model, system, max_tokens: maxTokens,
+        model,
+        system,
+        max_tokens: maxTokens,
         output_config: { format: { type: "json_schema", schema } },
         messages: [{ role: "user", content: prompt }],
       }),
+      signal: AbortSignal.timeout(120000),
     });
-    if (RETRY.has(res.status)) { await sleep(Math.min(30000, 2000 * 2 ** attempt)); continue; }
+    if (RETRY.has(res.status)) {
+      await sleep(Math.min(30000, 2000 * 2 ** attempt));
+      continue;
+    }
     if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const j = await res.json();
     addUsage(j.usage);
@@ -84,7 +89,6 @@ export async function json({ model, system, prompt, schema, maxTokens = 4000 }) 
   }
   throw new Error("Anthropic API kept refusing after retries");
 }
-
 // JSON schema helpers
 export const S = {
   str: { type: "string" },
@@ -95,3 +99,5 @@ export const S = {
   obj: (props) => ({ type: "object", properties: props, required: Object.keys(props), additionalProperties: false }),
   enum: (...v) => ({ type: "string", enum: v }),
 };
+
+

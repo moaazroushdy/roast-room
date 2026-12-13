@@ -1,11 +1,6 @@
 # Live room files
-
-The Roast Room (a local web app on http://localhost:4730) watches the sessions folder and plays a council as its files appear: portraits talk one at a time, rebuttal arrows fly, votes land, and the verdict comes up. It reads the round files you already write, plus four small JSON files. Write each one at the moment listed, as plain JSON (no comments, no trailing commas). Seat names can be keys (`garyvee`) or display names (`Gary V`).
-
-The room is optional. Write these files anyway; they cost a few lines and the council runs the same without the room.
-
+The Roast Room (http://localhost:4730) watches `sessions/` via per-session subdirectory `fs.watch` and streams live events as files land. Write JSON files cleanly (atomic `.tmp` → rename preferred, no comments, no trailing commas).
 ## Order
-
 | When | File |
 |---|---|
 | Step 2, with `brief.md` | `council.json` |
@@ -14,10 +9,9 @@ The room is optional. Write these files anyway; they cost a few lines and the co
 | Round 2 cards back | `round-2.md` |
 | With `draft-resolution.md` | `draft.json` (skip in quick mode when Round 3 is skipped) |
 | Round 3 cards back | `round-3.md` |
-| Last, after `verdict.md` | `verdict.json` |
-
+| Step 7, before `verdict.json` | `business-plan.json` (optional; if absent, `watch.mjs` synthesizes it automatically) |
+| Last, after `verdict.md` | `verdict.json` (triggers `watch.mjs` to emit final verdict, `business-plan.html`, and persist `events.json`) |
 ## council.json
-
 ```json
 {
   "title": "Raise coaching price to $3,500",
@@ -37,11 +31,7 @@ The room is optional. Write these files anyway; they cost a few lines and the co
   "assumptions": ["Close rate holds at 50% (assumed)"]
 }
 ```
-
-`mode` is `full` or `quick`. `seats` lists only the seats at the table. Give every seat at the table a weight (1 to 3). Option labels stay short: under 50 characters.
-
 ## cruxes.json
-
 ```json
 {
   "cruxes": [
@@ -57,11 +47,7 @@ The room is optional. Write these files anyway; they cost a few lines and the co
   "note": "One plain sentence on what the room is fighting about."
 }
 ```
-
-One to three cruxes. Questions under 90 characters, positions under 50.
-
 ## draft.json
-
 ```json
 {
   "option": "B",
@@ -73,9 +59,31 @@ One to three cruxes. Questions under 90 characters, positions under 50.
   "kill_criteria": "One line."
 }
 ```
-
+## business-plan.json (optional custom enrichment)
+```json
+{
+  "executive_summary": "Two or three sentences summarizing the business move.",
+  "value_proposition": "Core customer outcome.",
+  "target_customer": "Sharpest initial buyer.",
+  "pricing_and_offer": "Price, terms, and guarantee structure.",
+  "marketing_plan": {
+    "core_channel": "Where attention comes from.",
+    "positioning_hook": "Headline message.",
+    "cadence": "Weekly execution rhythm.",
+    "tactics": ["Concrete action 1", "Concrete action 2"]
+  },
+  "finance_plan": {
+    "runway_rule": "Cash floor rule.",
+    "unit_economics_target": "LTV:CAC and payback target.",
+    "capital_tips": ["Tip 1", "Tip 2"]
+  },
+  "operator_tips": ["Tip 1", "Tip 2"],
+  "milestones": [{ "window": "Days 1-7", "goal": "...", "owner": "Founder", "metric": "..." }],
+  "tiny_tweaks": [{ "step": "...", "why_tiny": "...", "evidence_metric": "..." }],
+  "personal_motivation_note": "Action-oriented encouragement."
+}
+```
 ## verdict.json
-
 ```json
 {
   "label": "GO WITH CONDITIONS",
@@ -95,5 +103,6 @@ One to three cruxes. Questions under 90 characters, positions under 50.
   "override_note": ""
 }
 ```
+The room automatically runs `optimizer.mjs` over the cards to populate weighted option scores, Monte Carlo `probBest`, `p10Downside`, `sensitivity` flip thresholds, `spread`, `confidence`, and `votes`, generates `business-plan.html`, appends the decision to `sessions/founder-memory.json`, and persists `events.json` atomically once `verdict.json` lands.
 
-`label` is one of GO, GO WITH CONDITIONS, RESHAPE, WAIT, DON'T DO IT. Put the three strongest arguments first in `why` and at most three `next_steps`; the room shows those up front and folds the rest under "Full detail". The room computes the option scores, confidence, and votes itself from the cards, so they are not in this file.
+

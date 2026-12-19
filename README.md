@@ -173,3 +173,20 @@ If you'd rather type a decision straight into the room, copy `.env.example` to `
 These are simulations built from each person's public work, and so is any advisor you add. They are not the people, they don't speak for them, and none of them is affiliated with or endorses this project. A seat only quotes a person verbatim when the line is in its brain with a source, and `python .claude/skills/roast-room/scripts/check_quotes.py sessions/<session>` checks every quote in a council against the brains. Each brain's `sources.md` lists what it was built from.
 
 Built by AI Automation Society. The code is MIT licensed; see `LICENSE`. The PDF builder bundles [jsPDF](https://github.com/parallax/jsPDF) (MIT) and [Montserrat](https://github.com/JulietaUla/Montserrat) (SIL Open Font License); their licenses sit next to them in `app/public/`.
+
+<!-- bounded-hill-climbing:v1 -->
+## Bounded Hill Climbing — every stage + final whole
+
+Core: [skills/bounded-hill-climbing/SKILL.md](skills/bounded-hill-climbing/SKILL.md). This repo uses bounded
+candidate tournaments at every meaningful stage and again on the final whole:
+diverse candidates → frozen objective + hard gates → cheap screening → diverse
+beam/Pareto → one-lever refinement → keep only measured improvement above noise →
+ledger → final-whole climb. Micro budget = 3 candidates/beam 2/1+1 rounds.
+Standard = 5–8 screened to beam 3, max 2 refinement rounds/stage + max 3 final
+rounds. Deep only by explicit owner order. Stop on target, 2 no-keep rounds,
+marginal gain/noise, evaluator disagreement, or cap — never very long loops.
+
+- **Domain:** decision
+- **Stage map:** question framing → council seats → advisor brain quality → verdict candidates → final roast whole
+- **Every existing skill** carries a skill-specific Bounded Hill-Climb Contract.
+- **Ledger:** `docs/hill-climb-ledger.md`.
